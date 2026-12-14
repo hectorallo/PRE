@@ -9,3 +9,5 @@ La app consulta las tiendas directo desde el teléfono (`www/api.js`, port de `s
 4. Bajá `comparador-precios.apk` desde Releases e instalalo en el celu (hay que permitir "instalar apps de orígenes desconocidos").
 
 La clave de Coto va dentro del APK; no la subas al repo.
+
+El escáner usa ML Kit (`@capacitor-mlkit/barcode-scanning`): en la app abre el escáner de Google y no pide permiso de cámara. La primera vez puede descargar un módulo de Google Play Services.
