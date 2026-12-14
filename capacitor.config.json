@@ -1,0 +1,6 @@
+{
+  "appId": "ar.comparador.precios",
+  "appName": "Comparador de precios",
+  "webDir": "www",
+  "plugins": { "CapacitorHttp": { "enabled": true } }
+}
