@@ -1096,6 +1096,21 @@ $("cclear").addEventListener("click", () => {
   cart.items = []; saveCart(); cartStatus(""); renderCart();
 });
 
+// escáner nativo (ML Kit) cuando corre dentro de la app Android
+const NATIVE_SCAN = !!(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform() && Capacitor.Plugins && Capacitor.Plugins.BarcodeScanner);
+async function nativeScan(report) {
+  const BS = Capacitor.Plugins.BarcodeScanner;
+  try {
+    const { available } = await BS.isGoogleBarcodeScannerModuleAvailable();
+    if (!available) { await BS.installGoogleBarcodeScannerModule(); report("Preparando el escáner (se descarga una sola vez). Probá de nuevo en unos segundos."); return null; }
+    const { barcodes } = await BS.scan({ formats: ["EAN_13", "EAN_8", "UPC_A", "UPC_E", "ITF"] });
+    return barcodes && barcodes[0] ? barcodes[0].rawValue : null;
+  } catch (e) {
+    if (!/cancel/i.test(String((e && e.message) || e))) report("No pude abrir el escáner. Escribí el número a mano.");
+    return null;
+  }
+}
+
 // escaneo continuo: cada código nuevo que aparece se suma al carrito
 let cstream = null, ctimer = null, lastCode = "", lastSeen = 0;
 function stopCartScan() {
@@ -1104,6 +1119,15 @@ function stopCartScan() {
   cstream = null; $("cscanner").style.display = "none"; $("cscan").textContent = "Escanear productos";
 }
 $("cscan").addEventListener("click", async () => {
+  if (NATIVE_SCAN) {
+    cartStatus("");
+    for (;;) {   // se reabre tras cada código; cerrar el escáner corta el ciclo
+      const code = await nativeScan((m) => cartStatus(m, true));
+      if (!code) break;
+      if (isCode(code)) { if (navigator.vibrate) navigator.vibrate(60); await addCode(code); await new Promise((r) => setTimeout(r, 700)); }
+    }
+    return;
+  }
   if (cstream) { stopCartScan(); return; }
   if (!("BarcodeDetector" in window)) { cartStatus("Este navegador no puede escanear. Escribí el número que está debajo de las barras.", true); return; }
   if (!window.isSecureContext) { cartStatus("La cámara solo funciona desde una dirección https o desde localhost.", true); return; }
@@ -1138,6 +1162,11 @@ function stopScan() {
 $("stop").addEventListener("click", stopScan);
 $("scan").addEventListener("click", async () => {
   const st = $("status"); st.className = "status warn";
+  if (NATIVE_SCAN) {
+    const code = await nativeScan((m) => { st.textContent = m; });
+    if (code) { st.className = "status"; st.textContent = ""; $("q").value = code; runSearch(code); }
+    return;
+  }
   if (!("BarcodeDetector" in window)) { st.textContent = "Este navegador no puede escanear. Escribí el número que está debajo de las barras."; return; }
   if (!window.isSecureContext) { st.textContent = "La cámara solo funciona desde una dirección https o desde localhost."; return; }
   try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } }); }
