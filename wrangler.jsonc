@@ -1,0 +1,13 @@
+// Configuración de Cloudflare Workers (reemplaza a Render).
+{
+  "name": "comparador-precios",
+  "main": "cloudflare/worker.js",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./static",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "vars": { "COTO_STORE_ID": "238" },
+  "observability": { "enabled": true }
+}
