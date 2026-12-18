@@ -1,1 +1,1 @@
-web: gunicorn --workers 2 --threads 4 --timeout 30 server:app
+web: gunicorn server:app

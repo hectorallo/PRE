@@ -260,7 +260,7 @@
 <script>
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/static/sw.js").catch(() => {});
+    navigator.serviceWorker.register("/static/sw.js?v=2").catch(() => {});
   });
 }
 </script>
@@ -559,11 +559,36 @@ function showLoading() {
   $("results").innerHTML = '<div class="skel"></div><div class="skel"></div><div class="skel"></div>';
 }
 
+// El servidor gratis de Render se duerme tras 15 min sin uso y tarda ~1 min en despertar.
+// Lo despertamos apenas abre la página y, si la búsqueda falla por eso, reintentamos solos.
+function wakeServer() { fetch("/api/health", { cache: "no-store" }).catch(() => {}); }
+wakeServer();
+
+async function fetchWithTimeout(url, ms) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), ms);
+  try { return await fetch(url, { signal: ctl.signal, cache: "no-store" }); }
+  finally { clearTimeout(t); }
+}
+
 async function apiSearch(q) {
-  const r = await fetch("/api/search?q=" + encodeURIComponent(q));
-  const body = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(body.error || "El servidor no pudo completar la búsqueda.");
-  return body;
+  const url = "/api/search?q=" + encodeURIComponent(q);
+  const started = Date.now();
+  for (let attempt = 1; ; attempt++) {
+    let r = null;
+    try { r = await fetchWithTimeout(url, 45000); } catch (e) { r = null; }
+    if (r && r.ok) return r.json();
+    const body = r ? await r.json().catch(() => ({})) : {};
+    // 429 o 400: no tiene sentido reintentar
+    if (r && (r.status === 400 || r.status === 429)) throw new Error(body.error || "No se pudo buscar.");
+    // 502/503/504 o sin respuesta: casi siempre es el servidor despertando
+    if (Date.now() - started > 100000 || attempt >= 6) {
+      throw new Error(body.error || "El servidor no responde. Probá de nuevo en un minuto.");
+    }
+    $("status").className = "status";
+    $("status").textContent = "Despertando el servidor (puede tardar hasta un minuto)…";
+    await new Promise((res) => setTimeout(res, 5000));
+  }
 }
 
 async function runSearch(q) {

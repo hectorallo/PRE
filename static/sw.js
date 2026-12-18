@@ -1,6 +1,6 @@
 // Cachea el shell para que la app abra offline. Las búsquedas NO se cachean
 // (dependen del server); si no hay red, se muestra el mensaje de error del front.
-const CACHE = "comparador-v1";
+const CACHE = "comparador-v2";
 const SHELL = [
   "/",
   "/static/index.html",
@@ -23,7 +23,7 @@ self.addEventListener("activate", (e) => {
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET") return;
-  // Network-first para /api/*, cache-first para el shell.
+  // /api/* siempre va a la red.
   if (url.pathname.startsWith("/api/")) {
     e.respondWith(fetch(e.request).catch(() => new Response(
       JSON.stringify({ error: "Sin conexión. Probá de nuevo cuando vuelva la red." }),
@@ -31,13 +31,17 @@ self.addEventListener("fetch", (e) => {
     )));
     return;
   }
+  // Network-first también para la página: así siempre llega la última versión,
+  // y si no hay red (o el servidor duerme) se usa la copia guardada.
+  if (url.origin !== location.origin) return;
   e.respondWith(
-    caches.match(e.request).then((hit) => hit || fetch(e.request).then((res) => {
-      if (res.ok && url.origin === location.origin) {
+    fetch(e.request).then((res) => {
+      if (res.ok) {
         const copy = res.clone();
         caches.open(CACHE).then((c) => c.put(e.request, copy));
+        return res;
       }
-      return res;
-    }))
+      return caches.match(e.request).then((hit) => hit || res);
+    }).catch(() => caches.match(e.request).then((hit) => hit || caches.match("/")))
   );
 });

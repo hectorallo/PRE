@@ -54,9 +54,10 @@ COTO_API = "https://ac.cnstrc.com"
 COTO_SITE = "https://www.cotodigital.com.ar/sitios/cdigi/productos/"
 COTO_CLIENT_ID = str(uuid.uuid4())
 
-VERSION = os.environ.get("APP_VERSION", "2026-11-02-a")
+VERSION = os.environ.get("APP_VERSION", "2026-12-18-a")
 
-TIMEOUT = (4, 10)          # (connect, read)
+TIMEOUT = (4, 8)           # (connect, read) por pedido
+SEARCH_DEADLINE = 20       # segundos máximos para toda la búsqueda
 CACHE_TTL = 600            # 10 minutos
 CACHE_MAX = 512
 MAX_PER_STORE = 8
@@ -72,7 +73,7 @@ def get_session():
     if s is None:
         s = requests.Session()
         retry = Retry(
-            total=3, backoff_factor=0.4,
+            total=1, backoff_factor=0.3,
             status_forcelist=(429, 500, 502, 503, 504),
             allowed_methods=frozenset(["GET"]),
             respect_retry_after_header=True,
@@ -189,6 +190,10 @@ def parse_products(store, base, data, wanted_ean=None):
             link = f"{base}/{p['linkText']}/p"
         name = p.get("productName") or item.get("name") or ""
         list_price = offer.get("ListPrice") or price
+        # Jumbo/Disco/Vea a veces mandan un ListPrice sin sentido (100 veces más caro):
+        # si no es un descuento creíble, se ignora.
+        if not (price <= list_price <= price * 3):
+            list_price = price
         out.append({
             "store": store,
             "ean": ean,
@@ -395,9 +400,14 @@ def search(q):
     jobs["Coto"] = (lambda: fetch_coto(q, by_ean), ())
 
     stores_status, results = [], []
-    with cf.ThreadPoolExecutor(max_workers=len(jobs)) as ex:
-        futs = {ex.submit(fn, *args): s for s, (fn, args) in jobs.items()}
-        for fut in cf.as_completed(futs):
+    ex = cf.ThreadPoolExecutor(max_workers=len(jobs))
+    futs = {ex.submit(fn, *args): s for s, (fn, args) in jobs.items()}
+    done = set()
+    try:
+        # Si una tienda tarda demasiado, respondemos igual con las demás
+        # (antes una sola tienda lenta dejaba la búsqueda colgada).
+        for fut in cf.as_completed(futs, timeout=SEARCH_DEADLINE):
+            done.add(fut)
             s = futs[fut]
             try:
                 res = fut.result()
@@ -406,6 +416,13 @@ def search(q):
             except Exception as e:
                 log.warning("tienda %s falló: %s", s, e)
                 stores_status.append({"store": s, "ok": False, "error": str(e)[:140]})
+    except cf.TimeoutError:
+        for fut, s in futs.items():
+            if fut not in done:
+                log.warning("tienda %s no respondió a tiempo", s)
+                stores_status.append({"store": s, "ok": False, "error": "no respondió a tiempo"})
+    finally:
+        ex.shutdown(wait=False, cancel_futures=True)
     stores_status.sort(key=lambda s: s["store"])
 
     payload = {
@@ -415,7 +432,8 @@ def search(q):
         "stores": stores_status,
         "cached": False,
     }
-    if any(s["ok"] for s in stores_status):
+    timed_out = any(s.get("error") == "no respondió a tiempo" for s in stores_status)
+    if any(s["ok"] for s in stores_status) and not timed_out:
         _cache[key] = {k: v for k, v in payload.items() if k != "cached"}
     return payload
 
@@ -486,6 +504,20 @@ def api_debug_coto():
             "descuentos": d.get("discounts"),
         }, ensure_ascii=False))
     return Response("\n".join(lines), mimetype="text/plain; charset=utf-8")
+
+@app.get("/favicon.ico")
+def favicon():
+    return send_from_directory(Path(app.static_folder), "icon.svg", mimetype="image/svg+xml")
+
+@app.errorhandler(Exception)
+def on_error(e):
+    code = getattr(e, "code", 500)
+    if not isinstance(code, int) or code >= 500:
+        log.exception("error no manejado")
+        code = 500
+    if request.path.startswith("/api/"):
+        return jsonify(error="Error del servidor, probá de nuevo."), code
+    return Response("Error", status=code)
 
 @app.get("/")
 def index():
