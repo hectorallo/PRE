@@ -1,0 +1,24 @@
+# Visita la app cada 10 minutos para que Render no la ponga a dormir.
+# (El plan gratis de Render duerme el servidor tras 15 min sin visitas
+#  y a veces no lo vuelve a despertar solo.)
+name: Mantener despierta la app
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Visitar la app
+        run: |
+          for i in 1 2 3; do
+            if curl -fsS --max-time 90 https://comparador-precios-voc9.onrender.com/api/health; then
+              echo " -> la app respondió"; exit 0
+            fi
+            echo "sin respuesta, reintento en 20 s"; sleep 20
+          done
+          echo "La app no respondió"; exit 1
