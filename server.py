@@ -54,7 +54,7 @@ COTO_API = "https://ac.cnstrc.com"
 COTO_SITE = "https://www.cotodigital.com.ar/sitios/cdigi/productos/"
 COTO_CLIENT_ID = str(uuid.uuid4())
 
-VERSION = os.environ.get("APP_VERSION", "2026-12-18-a")
+VERSION = os.environ.get("APP_VERSION", "2026-12-18-b")
 
 TIMEOUT = (4, 8)           # (connect, read) por pedido
 SEARCH_DEADLINE = 20       # segundos máximos para toda la búsqueda
@@ -205,6 +205,7 @@ def parse_products(store, base, data, wanted_ean=None):
             "in_stock": in_stock,
             "url": link or base,
             "promo": None,
+            "multi": None,
             "unit_price": unit_price(name, float(price)),
         })
     return out
@@ -320,6 +321,38 @@ def _coto_promo(data):
                 return str(text)
     return None
 
+def coto_discount(text, price):
+    """Interpreta el texto de la promo de Coto.
+
+    Devuelve (precio_unitario_con_descuento, oferta_llevando_varios):
+      - "25%Dto"              -> el precio de 1 unidad baja: (5234.25, None)
+      - "70% 2da", "2do al 70%" -> llevando 2, cada una sale el promedio
+      - "2x1", "3x2"          -> llevando N, cada una sale price*M/N
+    Lo que no se entiende se deja como está (solo se muestra el texto).
+    """
+    t = (text or "").lower().replace(",", ".")
+    if not price or not t:
+        return None, None
+    m = re.search(r"(\d+)\s*x\s*(\d+)", t)
+    if m:
+        n, pay = int(m.group(1)), int(m.group(2))
+        if n > pay > 0:
+            return None, {"price": round(price * pay / n, 2), "qty": n}
+        return None, None
+    m = re.search(r"(\d+(?:\.\d+)?)\s*%", t)
+    if not m:
+        return None, None
+    pct = float(m.group(1))
+    if not 0 < pct < 100:
+        return None, None
+    if re.search(r"2\s*(da|do|°|º)|segund", t):          # descuento en la 2da unidad
+        return None, {"price": round(price * (1 - pct / 200), 2), "qty": 2}
+    m3 = re.search(r"(\d)\s*(ra|ro|ta|to|°|º)\b", t)    # ej. "80% 3ra"
+    if m3 and int(m3.group(1)) > 2:
+        n = int(m3.group(1))
+        return None, {"price": round(price * (1 - pct / 100 / n), 2), "qty": n}
+    return round(price * (1 - pct / 100), 2), None
+
 def parse_coto(results, wanted_ean=None):
     out = []
     for item in results:
@@ -334,18 +367,23 @@ def parse_coto(results, wanted_ean=None):
                 or _s(data.get("sku_description")))
         url = _s(data.get("url"))
         url = url if url.startswith("http") else COTO_SITE + url.lstrip("/")
+        promo = _coto_promo(data)
+        regular = round(price, 2)
+        single, multi = coto_discount(promo, regular)
+        final = single or regular    # con "25%Dto" el precio a comparar es el rebajado
         out.append({
             "store": "Coto",
             "ean": ean,
             "name": name,
             "brand": _s(data.get("product_brand")) or None,
             "image": _s(data.get("product_large_image_url")) or _s(data.get("image_url")) or None,
-            "price": round(price, 2),
-            "list_price": round(price, 2),
+            "price": final,
+            "list_price": regular,
             "in_stock": _coto_available(data),
             "url": url or COTO_SITE,
-            "promo": _coto_promo(data),
-            "unit_price": unit_price(name, price),
+            "promo": promo,
+            "multi": multi,
+            "unit_price": unit_price(name, final),
         })
     return out
 
@@ -373,7 +411,7 @@ def group_products(results):
         if r["ean"] and (not g["ean"] or len(r["ean"]) < len(g["ean"])):
             g["ean"] = r["ean"]
         g["offers"].append({k: r[k] for k in (
-            "store", "price", "list_price", "in_stock", "url", "promo", "unit_price")})
+            "store", "price", "list_price", "in_stock", "url", "promo", "multi", "unit_price")})
     out = []
     for g in groups.values():
         g["offers"].sort(key=lambda o: (not o["in_stock"], o["price"]))

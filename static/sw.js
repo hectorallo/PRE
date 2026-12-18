@@ -1,6 +1,6 @@
 // Cachea el shell para que la app abra offline. Las búsquedas NO se cachean
 // (dependen del server); si no hay red, se muestra el mensaje de error del front.
-const CACHE = "comparador-v2";
+const CACHE = "comparador-v3";
 const SHELL = [
   "/",
   "/static/index.html",

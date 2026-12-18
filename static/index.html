@@ -147,6 +147,7 @@
   .who small { display: block; color: var(--muted); font-size: .8125rem; }
   .badge { display: inline-block; font-size: .75rem; font-weight: 700; border-radius: 6px; padding: 2px 6px; margin-left: 6px; vertical-align: 1px; }
   .badge.promo { background: var(--promo); color: #fff; }
+  .multi { color: var(--promo); font-weight: 600; }
   @media (prefers-color-scheme: dark) { .badge.promo { color: #2a0008; } }
   .badge.out { background: var(--line); color: var(--muted); }
   .amt { text-align: right; flex: none; }
@@ -260,7 +261,7 @@
 <script>
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/static/sw.js?v=2").catch(() => {});
+    navigator.serviceWorker.register("/static/sw.js?v=3").catch(() => {});
   });
 }
 </script>
@@ -633,11 +634,15 @@ function offerRow(o, best) {
     (o.manual ? '<span class="badge out">cargado por vos</span>' : "") +
     (o.promo ? '<span class="badge promo">' + esc(o.promo) + "</span>" : "") +
     (o.in_stock ? "" : '<span class="badge out">Sin stock</span>') +
+    (multiNote(o) ? '<small class="multi">' + esc(multiNote(o)) + "</small>" : "") +
     (unit ? "<small>" + esc(unit) + "</small>" : "") + (o.manual ? "<small>" + esc(manualNote(o)) + "</small>" : "") + "</div>" +
     '<div class="amt"><b>' + (o.list_price > o.price ? "<s>" + money(o.list_price) + "</s>" : "") + money(o.price) + "</b>" +
     (diff ? "<small>" + diff + "</small>" : "") + "</div>" +
     (o.manual ? '<button type="button" class="rm" data-delman data-ean="' + esc(o.ean) + '" data-store="' + esc(o.store) + '" aria-label="Borrar el precio cargado de ' + esc(o.store) + '">✕</button>' : "") + "</li>";
 }
+
+// Promos tipo "70% 2da" o "3x2": cuánto sale cada unidad llevando varias.
+const multiNote = (o) => o.multi && o.multi.price ? "Llevando " + o.multi.qty + ": " + money(o.multi.price) + " c/u" : "";
 
 const inList = (ean) => ean && myList.some((it) => canon(it.ean) === canon(ean));
 
@@ -662,6 +667,8 @@ function productHTML(p, idx) {
       (best.promo ? '<span class="badge promo">' + esc(best.promo) + "</span>" : "") + "</div>" +
       '<div class="tag" role="img" aria-label="Precio en ' + esc(best.store) + ": " + esc(money(best.price)) + '"><span class="cur">$</span><span class="int">' +
       nf0.format(Math.floor(best.price)) + '</span><span class="cts">' + cents + "</span></div>" +
+      (best.list_price > best.price ? '<div class="best-info"><div class="sub">Con descuento · precio regular <s>' + money(best.list_price) + "</s></div></div>" : "") +
+      (multiNote(best) ? '<div class="best-info"><div class="sub multi">' + esc(multiNote(best)) + "</div></div>" : "") +
       (saving > 0 ? '<div class="best-info"><div class="sub">Ahorrás ' + money(saving) + " frente a " + esc(worst.store) + "</div></div>" : "") +
       (best.manual ? '<div class="bestdel"><button type="button" class="link" data-delman data-ean="' + esc(best.ean) + '" data-store="' + esc(best.store) + '">Quitar el precio cargado de ' + esc(best.store) + "</button></div>" : "") + "</div>";
   }
@@ -1033,7 +1040,7 @@ async function addCode(raw) {
     const p = d.products.find((x) => canon(x.ean) === k);
     if (p) {
       it.name = p.name; it.image = p.image || ""; it.ean = p.ean || code;
-      it.offers = p.offers.map((o) => ({ store: o.store, price: o.price, in_stock: o.in_stock, promo: o.promo || null }));
+      it.offers = p.offers.map((o) => ({ store: o.store, price: o.price, list_price: o.list_price, in_stock: o.in_stock, promo: o.promo || null, multi: o.multi || null }));
     } else it.name = "Producto " + code + " (no encontrado)";
   } catch (_) { it.name = "Producto " + code + " (sin conexión)"; }
   it.loading = false; saveCart(); renderCart();
